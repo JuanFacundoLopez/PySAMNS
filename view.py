@@ -374,6 +374,15 @@ class vista(QMainWindow):
         self.btn.setProperty("class", "grabacion")
         self.btngbr.setProperty("class", "grabacion")
         
+        # Botón para reproducir la señal importada (escucharla y analizarla en vivo)
+        self.btnReproducir = QPushButton("Reproducir")
+        self.btnReproducir.setToolTip("Reproducir la señal importada y analizarla en tiempo real")
+        self.btnReproducir.setCheckable(True)
+        self.btnReproducir.setIcon(QIcon(icon_play_path))
+        self.btnReproducir.clicked.connect(self.reproducir)
+        self.btnReproducir.setEnabled(False)
+        self.btnReproducir.setProperty("class", "grabacion")
+
         self.btnGuardar = QPushButton("Guardar")
         self.btnGuardar.setToolTip("Guardar la última grabación manual")
         # Use standard save icon
@@ -385,6 +394,7 @@ class vista(QMainWindow):
         self.cronometroGrabacion = QLabel("0:00 s")
         self.cronometroGrabacion.setStyleSheet("font: bold 20pt")
         buttonLayout.addWidget(self.btn)
+        buttonLayout.addWidget(self.btnReproducir)
         buttonLayout.addWidget(self.btngbr)
         buttonLayout.addWidget(self.btnGuardar)
         buttonLayout.addWidget(self.cronometroGrabacion)
@@ -1032,11 +1042,36 @@ class vista(QMainWindow):
         return self.fft_ymin, self.fft_ymax  
     
     def grabar(self):
-        self.editar_botonGrabar() 
-        if self.btngbr.isChecked():
+        self.editar_botonGrabar()
+        # Mientras se graba no se puede importar ni reproducir un archivo
+        grabando = self.btngbr.isChecked()
+        self.btn.setEnabled(not grabando)
+        self.btnReproducir.setEnabled(not grabando and self.vController.hay_archivo_importado())
+        if grabando:
             # Reset everything when starting a new recording
             self.vController.reset_all_data()
         self.vController.dalePlay() # conexion con el controlador
+
+    def reproducir(self):
+        """Inicia o detiene la reproducción de la señal importada"""
+        if self.btnReproducir.isChecked():
+            self.vController.iniciarReproduccion()
+        else:
+            self.vController.detenerReproduccion()
+
+    def editar_botonReproducir(self, reproduciendo):
+        """Actualiza el botón Reproducir y bloquea Grabar/Importar mientras suena el archivo"""
+        self.btnReproducir.blockSignals(True)
+        self.btnReproducir.setChecked(reproduciendo)
+        self.btnReproducir.blockSignals(False)
+        if reproduciendo:
+            self.btnReproducir.setText("Detener")
+            self.btnReproducir.setIcon(self.style().standardIcon(QStyle.SP_MediaStop))
+        else:
+            self.btnReproducir.setText("Reproducir")
+            self.btnReproducir.setIcon(QIcon(self._get_image_path("boton-de-play.png")))
+        self.btngbr.setEnabled(not reproduciendo)
+        self.btn.setEnabled(not reproduciendo)
 
     def editar_botonGrabar(self):
         """Edita el botón de grabar para que se vea como un botón de pausa"""
@@ -1121,8 +1156,10 @@ class vista(QMainWindow):
         # Actualizar el gráfico
         self.waveform1.replot()
         # NOTA: No llamamos a graficar() aquí porque interfiere con graficarImportada()
-        # El llamado a graficar/graficarImportada se hace desde el controlador según corresponda
-        
+        # Si hay una señal importada (y no se está reproduciendo), se redibuja completa
+        if self.vController.vista_estatica_importada():
+            self.vController.graficarImportada()
+
     def ventanaFrecuencia(self):
         self.btnNivel.setChecked(False)
         self.btnTiempo.setChecked(False)
@@ -1207,8 +1244,10 @@ class vista(QMainWindow):
         # Actualizar el gráfico
         self.waveform1.replot()
         # NOTA: No llamamos a graficar() aquí porque interfiere con graficarImportada()
-        # El llamado a graficar/graficarImportada se hace desde el controlador según corresponda
-        
+        # Si hay una señal importada (y no se está reproduciendo), se redibuja su espectro completo
+        if self.vController.vista_estatica_importada():
+            self.vController.graficarImportada()
+
     def ventanaNivel(self):
         self.btnTiempo.setChecked(False)
         self.btnFrecuencia.setChecked(False)
@@ -1254,7 +1293,10 @@ class vista(QMainWindow):
         # Actualizar el gráfico
         self.waveform1.replot()
         #print("DEBUG: Gráfico actualizado")
-        self.vController.graficar()
+        if self.vController.vista_estatica_importada():
+            self.vController.graficarImportada()
+        else:
+            self.vController.graficar()
 
     def esta_calibrado(self) -> bool:
         m = self.vController.cModel
@@ -1292,6 +1334,9 @@ class vista(QMainWindow):
         #print(f"DEBUG: actualizarGraficoNivel llamado, btnNivel.isChecked(): {self.btnNivel.isChecked()}")
         if self.btnNivel.isChecked():
             #print("DEBUG: Llamando a vController.graficar()")
+            if self.vController.vista_estatica_importada():
+                self.vController.graficarImportada()
+                return
             self.vController.graficar()
             # Forzar actualización del gráfico
             self.waveform1.replot()
