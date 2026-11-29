@@ -318,6 +318,11 @@ class controlador():
                 if hasattr(vista, nombre):
                     getattr(vista, nombre).setData([], [])
 
+            # Al iniciar la app el gráfico se limpia después de crear ptdomTiempo, por lo que
+            # la curva puede no estar agregada: sin esto la señal no se ve hasta cambiar de vista
+            if vista.ptdomTiempo not in vista.waveform1.listDataItems():
+                vista.waveform1.addItem(vista.ptdomTiempo)
+
             color = vista.default_color_tiempo
             if hasattr(vista, 'colorTiempo'):
                 color = vista.get_color_str(vista.colorTiempo)
