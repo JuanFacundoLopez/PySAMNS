@@ -79,6 +79,7 @@ class controlador():
         self.modo_importado = False       # Las vistas muestran la señal importada
         self.reproduciendo = False        # El archivo se está reproduciendo
         self.imp_analisis_pendiente = False  # Tras reproducir hay que recalcular el análisis completo
+        self.ultima_fuente = 'microfono'  # Última adquisición en vivo: 'microfono' o 'archivo'
 
         self.timer = QtCore.QTimer()
         self.timer.timeout.connect(self.update_view)
@@ -147,6 +148,33 @@ class controlador():
         self.cModel.setNivelesC(0,0,0,0, mode='r')
         self.cModel.setNivelesZ(0,0,0,0, mode='r')
 
+        # Contadores para calcular los estadísticos por tiempo de señal
+        self.bloques_nivel = 0     # Bloques procesados desde el último reset
+        self.stat_indices = []     # Índice del punto de nivel en que se calculó cada estadístico
+
+    def _reset_estadisticos(self):
+        """Vacía el historial de Leq/L01…L99 del modelo y sus tiempos."""
+        for f in ('Z', 'C', 'A'):
+            for nombre in ('Leq', 'L01', 'L10', 'L50', 'L90', 'L99'):
+                setattr(self.cModel, f'recorder{nombre}{f}', np.empty(0))
+        self.stat_times_z = np.array([])
+        self.stat_times_c = np.array([])
+        self.stat_times_a = np.array([])
+
+    def _paso_stats(self):
+        """Cada cuántos bloques se calculan Leq/percentiles (~stat_update_interval de señal)."""
+        return max(1, int(round(self.stat_update_interval * self.cModel.rate / self.cModel.chunk)))
+
+    def _procesar_niveles_bloque(self, normalized_data):
+        """Niveles (Pico/Inst/Fast/Slow) y estadísticos de un bloque.
+        Es el mismo cálculo para el micrófono, la reproducción y el análisis del archivo completo."""
+        self.wf_data = normalized_data
+        grabacion(self)
+        self.bloques_nivel += 1
+        if self.bloques_nivel % self._paso_stats() == 0:
+            self.cModel.update_statistical_levels_history(self.cModel.calculate_leq_and_percentiles())
+            self.stat_indices.append(len(self.cModel.recorderFastZ) - 1)
+
     def importSignal(self):                         # Funcion de importar señal
         # QFileDialog.getOpenFileName() sirve para abrir 
         # una ventana de windows para buscar el archivo que quiero
@@ -200,6 +228,7 @@ class controlador():
         self.analisis_estatico_importado()
 
         self.cVista.btnReproducir.setEnabled(True)
+        self.cVista.btnAnalisisCompleto.setEnabled(True)
         self.cVista.cronometroGrabacion.setText(f"{len(x) / rate:.2f} s ")
         self.graficarImportada()
 
@@ -238,14 +267,9 @@ class controlador():
         try:
             # Reset de niveles y estadísticos
             self.setGainZero()
-            self.stat_window = []
-            for f in ('Z', 'C', 'A'):
-                for nombre in ('Leq', 'L01', 'L10', 'L50', 'L90', 'L99'):
-                    setattr(self.cModel, f'recorder{nombre}{f}', np.empty(0))
+            self._reset_estadisticos()
             self.cModel.reset_historial_espectral(maxlen=None)
 
-            # Estadísticos cada ~100 ms de señal (igual que en vivo)
-            paso_stats = max(1, int(round(self.stat_update_interval * rate / chunk)))
             # Espectro promedio con ventanas largas para buena resolución en frecuencia
             n_fft = 8192 if len(data_i16) >= 8192 else chunk
             potencia_acum = None
@@ -253,15 +277,11 @@ class controlador():
 
             for i in range(n_chunks):
                 bloque = data_i16[i * chunk:(i + 1) * chunk]
-                # Niveles (Pico/Inst/Fast/Slow para Z, C y A)
-                self.wf_data = bloque.astype(np.float32) / (32767.0 / 2)
-                grabacion(self)
+                # Niveles y estadísticos (mismo cálculo que en vivo)
+                self._procesar_niveles_bloque(bloque.astype(np.float32) / (32767.0 / 2))
                 # Historial de bandas para barras estadísticas
                 freqs_c, db_c = self.cModel.calculate_fft(bloque)
                 self.cModel._update_z_history(freqs_c, db_c)
-                if (i + 1) % paso_stats == 0:
-                    self.cModel.update_statistical_levels_history(
-                        self.cModel.calculate_leq_and_percentiles())
 
             for ini in range(0, len(data_i16) - n_fft + 1, n_fft):
                 freqs, db = self.cModel.calculate_fft(data_i16[ini:ini + n_fft])
@@ -273,12 +293,6 @@ class controlador():
                 self.imp_fft_db = 10 * np.log10(np.maximum(potencia_acum / n_ventanas, 1e-12))
             else:
                 self.imp_fft_freqs, self.imp_fft_db = np.array([]), np.array([])
-
-            # Tiempos de los estadísticos sobre toda la duración del archivo
-            dur_stats = len(self.cModel.recorderLeqZ) * paso_stats * chunk / rate
-            for f in ('z', 'c', 'a'):
-                cnt = len(getattr(self.cModel, f'recorderLeq{f.upper()}'))
-                setattr(self, f'stat_times_{f}', np.linspace(0, dur_stats, cnt) if cnt > 0 else np.array([]))
 
             # Señal completa (y su versión ponderada A/C) para el gráfico de tiempo
             self.cModel.setFs(rate)
@@ -343,8 +357,7 @@ class controlador():
                 return
             tipo = getattr(vista, 'var_tipoGraficoEspectro', '')
             if tipo not in ("Barras-octavas", "Barras-tercios"):
-                filtro = 'A' if vista.r0.isChecked() else 'C' if vista.r1.isChecked() else 'Z'
-                db = vista.apply_weighting(freqs, db, filtro)
+                # La ponderación A/C/Z la aplica update_plot (igual que en vivo).
                 # Reiniciar el autoescalado acumulado del espectro
                 for attr in ('fft_ymin', 'fft_ymax'):
                     if hasattr(vista, attr):
@@ -358,6 +371,29 @@ class controlador():
             vista.update_plot(1, vacio, vacio, vacio, vacio, self.imp_nombre, [], [], [])
             vista.waveform1.setXRange(0, max(self.imp_duracion, 0.1), padding=0)
 
+    def datos_ultima_senal_vivo(self):
+        """Señal (int16) y frecuencia de la última adquisición en vivo: la parte
+        reproducida del archivo importado o la última grabación del micrófono."""
+        if self.ultima_fuente == 'archivo' and self.hay_archivo_importado():
+            return self.imp_signal_int16[:self.cModel.archivo_pos], self.cModel.rate
+        return self.last_recording_buffer, self.last_recording_rate
+
+    def mostrarAnalisisCompleto(self):
+        """Muestra el análisis del archivo importado completo en la vista activa
+        (por ejemplo después de reproducirlo o de grabar con el micrófono)."""
+        if not self.hay_archivo_importado() or self.reproduciendo or self.cVista.btngbr.isChecked():
+            return
+        if not self.modo_importado or self.imp_analisis_pendiente:
+            # Una grabación o reproducción sobrescribió niveles y señal del modelo
+            self.imp_analisis_pendiente = True
+        self.modo_importado = True
+        if self.cVista.btnTiempo.isChecked():
+            self.cVista.ventanaTiempo()     # Limpia el gráfico y llama a graficarImportada
+        elif self.cVista.btnFrecuencia.isChecked():
+            self.cVista.ventanaFrecuencia()
+        else:
+            self.cVista.ventanaNivel()
+
     def iniciarReproduccion(self):
         """Reproduce la señal importada por el dispositivo de salida y la analiza en vivo."""
         if not self.hay_archivo_importado():
@@ -370,6 +406,7 @@ class controlador():
 
         self.reproduciendo = True
         self.modo_importado = True
+        self.ultima_fuente = 'archivo'
         self.reset_all_data()
         self.cModel.reset_historial_espectral()
         # Quitar la forma de onda estática: en reproducción la dibuja update_plot
@@ -681,42 +718,16 @@ class controlador():
         else:
             elapsed_real_time = current_time - self.start_time
 
-        # Calcular estadísticas periódicamente según el intervalo definido
-        # (en la vista estática del archivo ya se calcularon todas en analisis_estatico_importado)
-        current_time = time.time()
-        if not estatico and current_time - self.last_stat_update_time >= self.stat_update_interval:
-            stats = self.cModel.calculate_leq_and_percentiles()
-            
-            # Agregar a la ventana de promediado
-            self.stat_window.append(stats)
-            if len(self.stat_window) > self.stat_window_size:
-                self.stat_window.pop(0)
-            
-            # Calcular promedio de la ventana
-            if self.stat_window:
-                avg_stats = {}
-                for key in stats.keys():
-                    values = [d[key] for d in self.stat_window if key in d]
-                    if values:
-                        avg_stats[key] = sum(values) / len(values)
-                
-                # Actualizar el modelo con los valores promediados
-                self.cModel.update_statistical_levels_history(avg_stats)
-                self.last_stat_update_time = current_time
-            
-            # Actualizar los tiempos de las estadísticas
-            stat_count = len(self.cModel.recorderLeqZ)
-            if stat_count > 0:
-                self.stat_times_z = np.linspace(0, elapsed_real_time, stat_count)
-            
-            stat_count = len(self.cModel.recorderLeqC)
-            if stat_count > 0:
-                self.stat_times_c = np.linspace(0, elapsed_real_time, stat_count)
-                
-            stat_count = len(self.cModel.recorderLeqA)
-            if stat_count > 0:
-                self.stat_times_a = np.linspace(0, elapsed_real_time, stat_count)
-        
+        # Los estadísticos (Leq, L01…L99) se calculan por bloque de señal en
+        # _procesar_niveles_bloque (igual en vivo, reproducción y archivo completo).
+        # Acá solo se ubican en el eje X con la misma escala de tiempo que los niveles.
+        n_niv = len(pico_z)
+        intervalo_niv = elapsed_real_time / n_niv if n_niv > 1 else 0.0
+        stat_t = np.asarray(self.stat_indices, dtype=float) * intervalo_niv
+        self.stat_times_z = stat_t[:len(self.cModel.recorderLeqZ)]
+        self.stat_times_c = stat_t[:len(self.cModel.recorderLeqC)]
+        self.stat_times_a = stat_t[:len(self.cModel.recorderLeqA)]
+
         # Crear eje de tiempo usando el tiempo real transcurrido
         try:
             # Calcular el intervalo de tiempo promedio por muestra de nivel
@@ -910,6 +921,7 @@ class controlador():
             print("DEBUG: Iniciando grabación.")
             # La grabación en vivo reemplaza lo que muestran las vistas (el archivo queda cargado para reproducirlo)
             self.modo_importado = False
+            self.ultima_fuente = 'microfono'
             self.cVista.btnGuardar.setEnabled(False)
             self.last_recording_buffer = np.array([], dtype=np.int16)
             
@@ -949,41 +961,50 @@ class controlador():
          # Actualizar dispositivo 1 si está activo
         if self.device_active:
             try:
-                # Get audio data from the model
-                audio_data = self.cModel.get_audio_data()
+                # Micrófono: un bloque por actualización. Reproducción: todos los bloques
+                # (de tamaño fijo) que ya sonaron, para seguir sincronizado con el audio.
+                if self.reproduciendo:
+                    n_bloques = self.cModel.chunks_pendientes_archivo()
+                    if n_bloques is None:   # Fin de la señal importada
+                        self.detenerReproduccion()
+                        return
+                else:
+                    n_bloques = 1
 
-                # Reproducción de archivo: fin de la señal importada
-                if self.reproduciendo and audio_data is None:
-                    self.detenerReproduccion()
-                    return
-
-                # Check if we got valid data
-                if audio_data and len(audio_data) >= 7:  # Ensure we have all expected return values
+                ultimo = None
+                for _ in range(n_bloques):
+                    audio_data = self.cModel.get_audio_data()
+                    if audio_data is None:
+                        break
+                    # Check if we got valid data
+                    if not (audio_data and len(audio_data) >= 7):  # Ensure we have all expected return values
+                        continue
                     current_data1, all_data1, norm_current1, norm_all1, times1, fft_freqs1, fft_db1 = audio_data
-                    
-                    if len(current_data1) > 0:  # Verify we have data to process
-                        # Convertir datos a float32 normalizado (-1 a 1)
-                        normalized_data = current_data1.astype(np.float32) / (32767.0/2)
-                        
-                        # Procesar con los filtros de ponderación
-                        self.cModel.setSignalData(normalized_data)
-                        
-                        # Calcular FFT con parámetros configurados (o del modelo si no están configurados)
-                        # Prioridad: valores configurados en ventana de gráfico → valores del modelo (dispositivo)
-                        fft_rate = getattr(self.cVista, 'var_fft_rate', None) or self.cModel.rate
-                        fft_n_samples = getattr(self.cVista, 'var_fft_n_samples', None) or self.cModel.chunk
-                        fft_freqs, fft_db = self.cModel.calculate_fft(current_data1, rate=fft_rate, n_samples=fft_n_samples)
-                        
-                        # Actualizar la vista
-                        self.cVista.update_plot(1, current_data1, all_data1, norm_current1, norm_all1, 
-                                             self.device1_name, times1, fft_freqs, fft_db)
-                        
-                        # Procesar datos para el gráfico de nivel si está activo
-                        if self.cVista.btnNivel.isChecked():
-                            self.wf_data = normalized_data
-                            if len(self.wf_data) > 0:
-                                self.grabar()
-                            
+                    if len(current_data1) == 0:  # Verify we have data to process
+                        continue
+                    # Normalizar (escala del equipo, ±2 a fondo de escala)
+                    normalized_data = current_data1.astype(np.float32) / (32767.0/2)
+                    # Niveles y estadísticos en todas las vistas (no solo en "Nivel"),
+                    # así coinciden con el análisis del archivo completo
+                    self._procesar_niveles_bloque(normalized_data)
+                    ultimo = audio_data
+
+                if ultimo is not None:
+                    current_data1, all_data1, norm_current1, norm_all1, times1, fft_freqs1, fft_db1 = ultimo
+
+                    # Calcular FFT con parámetros configurados (o del modelo si no están configurados)
+                    # Prioridad: valores configurados en ventana de gráfico → valores del modelo (dispositivo)
+                    fft_rate = getattr(self.cVista, 'var_fft_rate', None) or self.cModel.rate
+                    fft_n_samples = getattr(self.cVista, 'var_fft_n_samples', None) or self.cModel.chunk
+                    fft_freqs, fft_db = self.cModel.calculate_fft(current_data1, rate=fft_rate, n_samples=fft_n_samples)
+
+                    # Actualizar la vista (solo con el último bloque procesado)
+                    self.cVista.update_plot(1, current_data1, all_data1, norm_current1, norm_all1,
+                                         self.device1_name, times1, fft_freqs, fft_db)
+
+                    if self.cVista.btnNivel.isChecked():
+                        self.graficar()
+
             except Exception as e:
                 print(f"Error al actualizar dispositivo 1: {e}")
                 self.device_active = False

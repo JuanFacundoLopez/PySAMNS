@@ -916,15 +916,23 @@ class modelo:
     def archivo_finalizado(self):
         return self.archivo_pos >= len(self.archivo_data)
 
-    def _leer_chunk_archivo(self):
-        """Devuelve las muestras del archivo desde la última lectura hasta la posición
-        de reproducción actual (sincronizado con el audio que suena). Mínimo un chunk."""
-        total = len(self.archivo_data)
-        if self.archivo_pos >= total:
+    def chunks_pendientes_archivo(self, maximo=50):
+        """Cantidad de bloques completos (de self.chunk muestras) que ya sonaron y
+        todavía no se procesaron. None si el archivo terminó; 0 si hay que esperar."""
+        restantes = (len(self.archivo_data) - self.archivo_pos) // self.chunk
+        if restantes <= 0:
             return None
         objetivo = int((time.time() - self.archivo_t0) * self.rate)
-        fin = max(objetivo, self.archivo_pos + self.chunk)
-        fin = min(fin, total)
+        n = (objetivo - self.archivo_pos) // self.chunk
+        return int(min(max(n, 0), restantes, maximo))
+
+    def _leer_chunk_archivo(self):
+        """Devuelve el siguiente bloque de tamaño fijo (self.chunk), igual que el micrófono
+        y que el análisis del archivo completo. None si no queda un bloque completo."""
+        fin = self.archivo_pos + self.chunk
+        if fin > len(self.archivo_data):
+            self.archivo_pos = len(self.archivo_data)
+            return None
         data = self.archivo_data[self.archivo_pos:fin]
         self.archivo_pos = fin
         return data

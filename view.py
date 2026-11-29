@@ -383,6 +383,14 @@ class vista(QMainWindow):
         self.btnReproducir.setEnabled(False)
         self.btnReproducir.setProperty("class", "grabacion")
 
+        # Botón para mostrar el análisis del archivo importado completo (sin reproducirlo)
+        self.btnAnalisisCompleto = QPushButton("Análisis completo")
+        self.btnAnalisisCompleto.setToolTip("Mostrar el análisis de la señal importada completa en la vista activa")
+        self.btnAnalisisCompleto.setIcon(self.style().standardIcon(QStyle.SP_FileDialogContentsView))
+        self.btnAnalisisCompleto.clicked.connect(self.vController.mostrarAnalisisCompleto)
+        self.btnAnalisisCompleto.setEnabled(False)
+        self.btnAnalisisCompleto.setProperty("class", "grabacion")
+
         self.btnGuardar = QPushButton("Guardar")
         self.btnGuardar.setToolTip("Guardar la última grabación manual")
         # Use standard save icon
@@ -395,6 +403,7 @@ class vista(QMainWindow):
         self.cronometroGrabacion.setStyleSheet("font: bold 20pt")
         buttonLayout.addWidget(self.btn)
         buttonLayout.addWidget(self.btnReproducir)
+        buttonLayout.addWidget(self.btnAnalisisCompleto)
         buttonLayout.addWidget(self.btngbr)
         buttonLayout.addWidget(self.btnGuardar)
         buttonLayout.addWidget(self.cronometroGrabacion)
@@ -1047,6 +1056,7 @@ class vista(QMainWindow):
         grabando = self.btngbr.isChecked()
         self.btn.setEnabled(not grabando)
         self.btnReproducir.setEnabled(not grabando and self.vController.hay_archivo_importado())
+        self.btnAnalisisCompleto.setEnabled(not grabando and self.vController.hay_archivo_importado())
         if grabando:
             # Reset everything when starting a new recording
             self.vController.reset_all_data()
@@ -1072,6 +1082,7 @@ class vista(QMainWindow):
             self.btnReproducir.setIcon(QIcon(self._get_image_path("boton-de-play.png")))
         self.btngbr.setEnabled(not reproduciendo)
         self.btn.setEnabled(not reproduciendo)
+        self.btnAnalisisCompleto.setEnabled(not reproduciendo and self.vController.hay_archivo_importado())
 
     def editar_botonGrabar(self):
         """Edita el botón de grabar para que se vea como un botón de pausa"""
@@ -1638,12 +1649,17 @@ class vista(QMainWindow):
         """
         if not self.btnTiempo.isChecked():
             return
-        if getattr(self.vController, 'device_active', False):
+        ctrl = self.vController
+        if getattr(ctrl, 'device_active', False):
             return
-        buffer = getattr(self.vController, 'last_recording_buffer', None)
+        # Con el análisis completo de un archivo en pantalla ya se ve la señal entera
+        if ctrl.vista_estatica_importada() and not ctrl.imp_analisis_pendiente:
+            return
+        # Última señal en vivo: grabación del micrófono o lo reproducido del archivo
+        buffer, rate = ctrl.datos_ultima_senal_vivo()
         if buffer is None or len(buffer) == 0:
             return
-        rate = getattr(self.vController, 'last_recording_rate', None) or self.vController.cModel.rate
+        rate = rate or ctrl.cModel.rate
         ydata = self.vController.cModel.normalize_data(np.asarray(buffer, dtype=np.float64))
         xdata = np.arange(len(ydata)) / float(rate)
         if checked:
@@ -1945,6 +1961,10 @@ class vista(QMainWindow):
                 else:
                     # Por defecto, línea
                     if device_num == 1 and len(fft_freqs) > 0:
+                        fft_freqs = np.asarray(fft_freqs)
+                        # Aplicar la ponderación elegida (A/C/Z), igual que en las barras
+                        filtro_linea = 'A' if self.r0.isChecked() else 'C' if self.r1.isChecked() else 'Z'
+                        fft_magnitude = self.apply_weighting(fft_freqs, np.asarray(fft_magnitude), filtro_linea)
                         mask = (fft_freqs >= 20) & (fft_freqs <= 20000)
                         freqs_plot = fft_freqs[mask]
                         amp_plot = fft_magnitude[mask]  # Already in dB from model
