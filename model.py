@@ -111,7 +111,13 @@ class modelo:
         self.buffer = []
         self.start_time = None  # Add start time tracking
         self.times = []  # Add times array to track timestamps
-        
+
+        # Fuente de audio desde archivo importado (reproducción)
+        self.archivo_data = np.empty(0, dtype=np.int16)  # Señal importada (int16, mono, a self.rate)
+        self.archivo_pos = 0          # Posición (muestra) de lectura actual
+        self.archivo_t0 = None        # Instante (time.time()) de inicio de la reproducción
+        self.fuente_archivo = False   # True mientras se reproduce el archivo importado
+
         # Valores de referencia para normalización y dB
         self.max_int16 = 32767/2
         self.reference = 1.0  # Referencia para dB (1.0 = 0dB)
@@ -875,7 +881,65 @@ class modelo:
     def get_bandas_y_niveles(self):
         return self.ultimas_bandas, self.ultimos_niveles
 
+    # --- Fuente de audio: archivo importado ---
+    def cargar_archivo(self, data_int16):
+        """Guarda la señal importada (int16, mono, a self.rate) para reproducirla."""
+        self.archivo_data = np.asarray(data_int16, dtype=np.int16)
+        self.archivo_pos = 0
+
+    def iniciar_reproduccion_archivo(self):
+        """Activa el archivo importado como fuente de get_audio_data()."""
+        self.buffer = []
+        self.normalized_all = []
+        self.times = []
+        self.start_time = None
+        self.archivo_pos = 0
+        self.archivo_t0 = time.time()
+        self.fuente_archivo = True
+
+    def detener_reproduccion_archivo(self):
+        self.fuente_archivo = False
+        self.archivo_t0 = None
+
+    def reset_historial_espectral(self, maxlen=1000):
+        """Vacía el historial de bandas (octavas/tercios) usado por las barras estadísticas.
+        maxlen=None conserva todo el historial (análisis completo de un archivo)."""
+        self.history_octaves_Z = deque(maxlen=maxlen)
+        self.history_thirds_Z = deque(maxlen=maxlen)
+        self.current_fast_oct_Z = None
+        self.current_slow_oct_Z = None
+        self.current_peak_oct_Z = None
+        self.current_fast_ter_Z = None
+        self.current_slow_ter_Z = None
+        self.current_peak_ter_Z = None
+
+    def archivo_finalizado(self):
+        return self.archivo_pos >= len(self.archivo_data)
+
+    def chunks_pendientes_archivo(self, maximo=50):
+        """Cantidad de bloques completos (de self.chunk muestras) que ya sonaron y
+        todavía no se procesaron. None si el archivo terminó; 0 si hay que esperar."""
+        restantes = (len(self.archivo_data) - self.archivo_pos) // self.chunk
+        if restantes <= 0:
+            return None
+        objetivo = int((time.time() - self.archivo_t0) * self.rate)
+        n = (objetivo - self.archivo_pos) // self.chunk
+        return int(min(max(n, 0), restantes, maximo))
+
+    def _leer_chunk_archivo(self):
+        """Devuelve el siguiente bloque de tamaño fijo (self.chunk), igual que el micrófono
+        y que el análisis del archivo completo. None si no queda un bloque completo."""
+        fin = self.archivo_pos + self.chunk
+        if fin > len(self.archivo_data):
+            self.archivo_pos = len(self.archivo_data)
+            return None
+        data = self.archivo_data[self.archivo_pos:fin]
+        self.archivo_pos = fin
+        return data
+
     def get_audio_data(self):
+        if self.fuente_archivo:
+            return self._get_audio_data_archivo()
         try:
             # Verificar si el stream está activo
             if not self.stream.is_active():
@@ -956,7 +1020,39 @@ class modelo:
             empty_current = np.zeros(self.chunk)
             empty_all = np.zeros(self.chunk * len(self.buffer) if self.buffer else self.chunk)
             return empty_current, empty_all, empty_current, empty_all, -100.0, [], [], []
-        
+
+    def _get_audio_data_archivo(self):
+        """Equivalente a get_audio_data() pero leyendo del archivo importado.
+        Devuelve None cuando se llegó al final del archivo."""
+        if self.start_time is None:
+            self.start_time = time.time()
+            self.normalized_all = []
+            self.times = []
+
+        pos_inicio = self.archivo_pos
+        current_data = self._leer_chunk_archivo()
+        if current_data is None or len(current_data) == 0:
+            return None
+
+        # Tiempo del archivo (no del reloj) para el eje X
+        self.times.append(pos_inicio / self.rate)
+
+        self.buffer.append(current_data)
+        if len(self.buffer) > self.max_chunks:
+            self.buffer.pop(0)
+            self.times.pop(0)
+            self.normalized_all.pop(0)
+
+        all_data = np.concatenate(self.buffer)
+        normalized_current = self.normalize_data(current_data)
+        self.normalized_all.append(normalized_current)
+        normalized_all_array = np.concatenate(self.normalized_all)
+
+        fft_freqs, fft_db = self.calculate_fft(current_data)
+        self._update_z_history(fft_freqs, fft_db)
+
+        return current_data, all_data, normalized_current, normalized_all_array, self.times, fft_freqs, fft_db
+
     def _update_z_history(self, fft_freqs, fft_db):
         """Calcula y almacena los niveles de octava y tercio (Z) para historial.
            También actualiza los valores Fast, Slow y Peak."""

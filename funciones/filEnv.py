@@ -61,6 +61,33 @@ def filEnv(x, fs, gainAuxZ, gainAuxC, gainAuxA ,ATT,RLS, env):
 
     return (xAInstZ, gainUltZ, xAInstC, gainUltC, xAInstA, gainUltA)
 
+def _envolvente(x, env, gain0, consAT, consRL, suma_en_igual):
+    """Bucle de envolvente muestra a muestra (ataque/relajación).
+
+    Equivale al bucle original con np.absolute sobre escalares, pero opera con
+    floats de Python, lo que lo hace mucho más rápido (importante al analizar
+    archivos importados completos).
+    """
+    ax = np.abs(np.asarray(x, dtype=np.float64)).tolist()
+    ev = np.asarray(env, dtype=np.float64).tolist()
+    n = len(ax)
+    gain = [0.0] * n
+    g = float(gain0)
+    gain[0] = g
+    kAT = 1 - consAT
+    kRL = 1 - consRL
+    for i in range(1, n):
+        prev = ax[i-1]
+        e = ev[i-1]
+        if prev == e:
+            g = g*kRL + ax[i] if suma_en_igual else g*kRL
+        elif prev > e:
+            g = g*kAT + ax[i]
+        else:
+            g = g*kRL
+        gain[i] = g
+    return np.array(gain)
+
 def filEnvPico(x, fs, gainPico, env):
     ATT = 0.000005
     RLS = 0.000005
@@ -71,18 +98,7 @@ def filEnvPico(x, fs, gainPico, env):
     # print(consRL)
 # Para encontrar envuelta le aplico un FPB con Fc en 80Hz a la señal original 
 # tal como lo recomienda el libro de Zolzer, en este caso esa informacion me la da "env"
-    gain = np.zeros(len(x)) # la ganancia inicialmente es un vector de ceros
-# debido a que nosotros trabajamos con vectores de corta duracion, siempre se esta reseteando a cero la ganancia
-    gain[0] = gainPico     
-      
-    for i in range(1, len(x)):
-        if np.absolute(x[i-1]) == env[i-1]:
-            gain[i] = gain[i-1]*(1-consRL) + np.absolute(x[i])
-        else:
-            if np.absolute(x[i-1]) > env[i-1]:
-                gain[i] = gain[i-1]*(1-consAT) + np.absolute(x[i])
-            else:
-                gain[i] = gain[i-1]*(1-consRL)
+    gain = _envolvente(x, env, gainPico, consAT, consRL, suma_en_igual=True)
 
     x = gain*consAT
     gainUlt = gain[-1]
@@ -99,19 +115,7 @@ def filEnvInst(x, fs, gainInst, env):
     # print(consRL)
 # Para encontrar envuelta le aplico un FPB con Fc en 80Hz a la señal original 
 # tal como lo recomienda el libro de Zolzer, en este caso esa informacion me la da "env"
-    gain = np.zeros(len(x)) # la ganancia inicialmente es un vector de ceros
-# debido a que nosotros trabajamos con vectores de corta duracion, siempre se esta reseteando a cero la ganancia
-    gain[0] = gainInst     
-      
-    for i in range(1, len(x)):
-        # condicionale para filtro A
-        if np.absolute(x[i-1]) == env[i-1]:
-            gain[i] = gain[i-1]*(1-consRL)
-        else:
-            if np.absolute(x[i-1]) > env[i-1]:
-                gain[i] = gain[i-1]*(1-consAT) + np.absolute(x[i])
-            else:
-                gain[i] = gain[i-1]*(1-consRL)
+    gain = _envolvente(x, env, gainInst, consAT, consRL, suma_en_igual=False)
 
     x = gain*consAT
     gainUlt = gain[-1]
@@ -128,19 +132,7 @@ def filEnvFast(x, fs, gainFast, env):
     # print(consRL)
 # Para encontrar envuelta le aplico un FPB con Fc en 80Hz a la señal original 
 # tal como lo recomienda el libro de Zolzer, en este caso esa informacion me la da "env"
-    gain = np.zeros(len(x)) # la ganancia inicialmente es un vector de ceros
-# debido a que nosotros trabajamos con vectores de corta duracion, siempre se esta reseteando a cero la ganancia
-    gain[0] = gainFast     
-      
-    for i in range(1, len(x)):
-        # condicionale para filtro A
-        if np.absolute(x[i-1]) == env[i-1]:
-            gain[i] = gain[i-1]*(1-consRL) 
-        else:
-            if np.absolute(x[i-1]) > env[i-1]:
-                gain[i] = gain[i-1]*(1-consAT) + np.absolute(x[i])
-            else:
-                gain[i] = gain[i-1]*(1-consRL)
+    gain = _envolvente(x, env, gainFast, consAT, consRL, suma_en_igual=False)
 
     x = gain*consAT
     gainUlt = gain[-1]
@@ -157,19 +149,7 @@ def filEnvSlow(x, fs, gainSlow, env):
     # print(consRL)
 # Para encontrar envuelta le aplico un FPB con Fc en 80Hz a la señal original 
 # tal como lo recomienda el libro de Zolzer, en este caso esa informacion me la da "env"
-    gain = np.zeros(len(x)) # la ganancia inicialmente es un vector de ceros
-# debido a que nosotros trabajamos con vectores de corta duracion, siempre se esta reseteando a cero la ganancia
-    gain[0] = gainSlow     
-      
-    for i in range(1, len(x)):
-        # condicionale para filtro A
-        if np.absolute(x[i-1]) == env[i-1]:
-            gain[i] = gain[i-1]*(1-consRL) 
-        else:
-            if np.absolute(x[i-1]) > env[i-1]:
-                gain[i] = gain[i-1]*(1-consAT) + np.absolute(x[i])
-            else:
-                gain[i] = gain[i-1]*(1-consRL)
+    gain = _envolvente(x, env, gainSlow, consAT, consRL, suma_en_igual=False)
 
     x = gain*consAT
     gainUlt = gain[-1]
