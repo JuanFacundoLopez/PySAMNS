@@ -883,7 +883,13 @@ class vista(QMainWindow):
         self.menuArchivo.addAction("Guardar como...")
         self.menuArchivo.addSeparator()
         self.menuArchivo.addAction("Exportar")
-        self.menuArchivo.addAction("Importar")
+        # "Importar" hace lo mismo que el botón "Importar señal"
+        self.actionImportar = self.menuArchivo.addAction("Importar")
+        self.actionImportar.setToolTip(self.btn.toolTip())
+        self.actionImportar.triggered.connect(self.btn.click)
+        # Igual que el botón: deshabilitado mientras se graba o se reproduce
+        self.menuArchivo.aboutToShow.connect(
+            lambda: self.actionImportar.setEnabled(self.btn.isEnabled()))
         self.menuArchivo.addSeparator()
         self.menuArchivo.addAction("Salir")
 
