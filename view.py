@@ -424,6 +424,18 @@ class vista(QMainWindow):
         # self.ram.setAlignment(QtCore.Qt.AlignCenter)
         # self.ram.setStyleSheet("background-color: lightblue; font-size:11pt; color: white;")
         
+        # Selector "Tiempo acumulado": debajo de los botones, alineado a la izquierda.
+        # Solo visible en el análisis de tiempo.
+        self.cbTiempoAcumulado = QCheckBox("Tiempo acumulado")
+        self.cbTiempoAcumulado.setStyleSheet(
+            "QCheckBox { font-size: 11pt; }"
+            "QCheckBox::indicator { width: 18px; height: 18px; }")
+        self.cbTiempoAcumulado.setToolTip(
+            "Muestra la señal completa adquirida desde el inicio de la grabación\n"
+            "en lugar de solo la ventana más reciente")
+        self.cbTiempoAcumulado.toggled.connect(self.toggleTiempoAcumulado)
+        botonesLayout.addWidget(self.cbTiempoAcumulado, 0, QtCore.Qt.AlignLeft)
+
         tipoGraficoLayout.addLayout(botonesLayout, 75)
         #tipoGraficoLayout.addWidget(self.ram, 25)
         tipoGraficoGroup.setLayout(tipoGraficoLayout)
@@ -1072,6 +1084,7 @@ class vista(QMainWindow):
     def ventanaTiempo(self):
         self.btnNivel.setChecked(False)
         self.btnFrecuencia.setChecked(False)
+        self.cbTiempoAcumulado.setVisible(True)
         self.filtrosGroup.setVisible(False)
         self.nivelesGroup.setVisible(False)
         
@@ -1113,6 +1126,7 @@ class vista(QMainWindow):
     def ventanaFrecuencia(self):
         self.btnNivel.setChecked(False)
         self.btnTiempo.setChecked(False)
+        self.cbTiempoAcumulado.setVisible(False)
         self.filtrosGroup.setVisible(True)
         self.nivelesGroup.setVisible(False)
         
@@ -1198,6 +1212,7 @@ class vista(QMainWindow):
     def ventanaNivel(self):
         self.btnTiempo.setChecked(False)
         self.btnFrecuencia.setChecked(False)
+        self.cbTiempoAcumulado.setVisible(False)
         self.filtrosGroup.setVisible(False)
         self.nivelesGroup.setVisible(True)
         
@@ -1536,6 +1551,72 @@ class vista(QMainWindow):
         except Exception as e:
             print(f"Error al crear etiqueta de nivel ({key}): {e}")
 
+    def _decimar_envolvente(self, x, y, max_bins=10000):
+        """Reduce la señal para graficar conservando picos (envolvente min/max por bloque).
+
+        Evita que el gráfico de tiempo acumulado se vuelva lento con grabaciones largas
+        sin perder los picos de amplitud, como ocurriría con un submuestreo simple.
+        """
+        x = np.asarray(x)
+        y = np.asarray(y)
+        n = min(len(x), len(y))
+        x, y = x[:n], y[:n]
+        if n <= 2 * max_bins:
+            return x, y
+        bloque = int(np.ceil(n / max_bins))
+        n_bloques = n // bloque
+        recorte = n_bloques * bloque
+        yb = y[:recorte].reshape(n_bloques, bloque)
+        xb = x[:recorte].reshape(n_bloques, bloque)
+        idx_min = np.argmin(yb, axis=1)
+        idx_max = np.argmax(yb, axis=1)
+        # Ordenar min/max dentro de cada bloque según su posición temporal
+        primero = np.minimum(idx_min, idx_max)
+        segundo = np.maximum(idx_min, idx_max)
+        filas = np.arange(n_bloques)
+        xd = np.empty(2 * n_bloques)
+        yd = np.empty(2 * n_bloques)
+        xd[0::2] = xb[filas, primero]
+        xd[1::2] = xb[filas, segundo]
+        yd[0::2] = yb[filas, primero]
+        yd[1::2] = yb[filas, segundo]
+        if recorte < n:
+            xd = np.concatenate((xd, x[recorte:]))
+            yd = np.concatenate((yd, y[recorte:]))
+        return xd, yd
+
+    def toggleTiempoAcumulado(self, checked):
+        """Redibuja el gráfico de tiempo al cambiar el modo 'Tiempo acumulado'.
+
+        Durante la grabación el próximo refresco (update_plot) ya aplica el modo elegido.
+        Con la grabación detenida se redibuja la última grabación manual disponible.
+        """
+        if not self.btnTiempo.isChecked():
+            return
+        if getattr(self.vController, 'device_active', False):
+            return
+        buffer = getattr(self.vController, 'last_recording_buffer', None)
+        if buffer is None or len(buffer) == 0:
+            return
+        rate = getattr(self.vController, 'last_recording_rate', None) or self.vController.cModel.rate
+        ydata = self.vController.cModel.normalize_data(np.asarray(buffer, dtype=np.float64))
+        xdata = np.arange(len(ydata)) / float(rate)
+        if checked:
+            xdata, ydata = self._decimar_envolvente(xdata, ydata)
+        else:
+            N = 2000
+            xdata, ydata = xdata[-N:], ydata[-N:]
+        if len(xdata) == 0:
+            return
+        color = self.default_color_tiempo
+        if hasattr(self, 'colorTiempo'):
+            color = self.get_color_str(self.colorTiempo)
+        if hasattr(self, 'plot_line'):
+            self.waveform1.removeItem(self.plot_line)
+        self.plot_line = self.waveform1.plot(xdata, ydata, pen=pg.mkPen(color=color, width=2))
+        self.waveform1.setXRange(xdata[0], xdata[-1], padding=0)
+        self.waveform1.setYRange(-1, 1)
+
 # CODIGO YAMILI
 
     def update_plot(self, device_num, current_data, all_data, normalized_current, normalized_all, device_name, times, fft_freqs, fft_magnitude):
@@ -1564,10 +1645,14 @@ class vista(QMainWindow):
                     times
                 )
                 
-                # Mostrar solo los últimos N puntos
-                N = 2000
-                xdata = smooth_times[-N:]
-                ydata = smooth_data[-N:]
+                if self.cbTiempoAcumulado.isChecked():
+                    # Señal completa adquirida desde el inicio de la grabación
+                    xdata, ydata = self._decimar_envolvente(smooth_times, smooth_data)
+                else:
+                    # Mostrar solo los últimos N puntos
+                    N = 2000
+                    xdata = smooth_times[-N:]
+                    ydata = smooth_data[-N:]
                 #print("Graficando:", len(xdata), len(ydata), "Ejemplo:", ydata[:5])
                 #print("Eje X:", xdata[:10])
                 # Eliminar la línea anterior si existe
