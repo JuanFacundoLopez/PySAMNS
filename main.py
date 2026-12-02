@@ -43,4 +43,7 @@ if __name__ == "__main__":
 
     crear_tabla()
     SAMNS = controlador()
+    SAMNS.cVista.show()
+    if not SAMNS.cModel.audio_disponible:
+        SAMNS.mostrar_aviso_sin_audio()
     SAMNS.cVista.animation()

@@ -177,16 +177,18 @@ class ConfigDispWin(QMainWindow):
     def actualizarFrecuenciaMuestreoEntrada(self, idx):
         # Obtener la frecuencia de muestreo predeterminada del dispositivo seleccionado
         frec_muestreo = self.vController.cModel.getDispositivosEntradaRate()
-        if idx < len(frec_muestreo):
-            self.txtRate.setText(str(int(frec_muestreo[idx])))
-        else:
-            self.txtRate.setText("")
+        if idx < 0 or idx >= len(frec_muestreo):
+            return
+        valor = str(int(frec_muestreo[idx]))
+        pos = self.cmbRate.findText(valor)
+        if pos >= 0:
+            self.cmbRate.setCurrentIndex(pos)
     
     def actualizarFrecuenciasEntrada(self, idx):
         try:
             # Obtener el índice real del dispositivo de entrada
             indices_entrada = self.vController.cModel.getDispositivosEntrada('indice')
-            if idx >= len(indices_entrada):
+            if idx < 0 or idx >= len(indices_entrada):
                 return
             device_index = indices_entrada[idx]
 
@@ -210,14 +212,34 @@ class ConfigDispWin(QMainWindow):
                
     def aplicarConfiguracionDispositivo(self):
         try:
+            # Sin dispositivos de entrada no hay nada que aplicar
+            indices_entrada = self.vController.cModel.getDispositivosEntrada('indice')
+            if not indices_entrada:
+                QMessageBox.warning(
+                    self,
+                    "Sin dispositivos de entrada",
+                    "No se detectó ningún dispositivo de entrada de audio.\n\n"
+                    "Conecte un micrófono y vuelva a abrir esta ventana, o revise "
+                    "la configuración de audio de su conexión por Escritorio Remoto."
+                )
+                return
+
+            rate_text = self.cmbRate.currentText().strip()
+            if not rate_text.isdigit() or int(rate_text) <= 0:
+                QMessageBox.warning(
+                    self,
+                    "Frecuencia inválida",
+                    "Seleccione una frecuencia de muestreo válida para el dispositivo."
+                )
+                return
+
             # Obtener valores seleccionados
             dispositivo_entrada_idx = self.cmbDispositivosEntrada.currentIndex()
             dispositivo_salida_idx = self.cmbDispositivosSalida.currentIndex()
-            rate = int(self.cmbRate.currentText())
+            rate = int(rate_text)
             chunk = int(self.cmbBuffer.currentText())
             
             # Obtener el índice real del dispositivo de entrada seleccionado
-            indices_entrada = self.vController.cModel.getDispositivosEntrada('indice')
             device_index_entrada = indices_entrada[dispositivo_entrada_idx] if dispositivo_entrada_idx < len(indices_entrada) else None
             
             # Obtener el índice real del dispositivo de salida seleccionado
@@ -234,16 +256,16 @@ class ConfigDispWin(QMainWindow):
             print(f"Dispositivo salida seleccionado: {device_index_salida}")
             print(f"Rate: {rate}, Chunk: {chunk}")
             
-            # Cambiar el dispositivo de entrada si es diferente al actual
-            if device_index_entrada != dispositivo_entrada_actual:
+            # Cambiar el dispositivo de entrada si cambió, si no hay audio
+            # disponible o si cambiaron los parámetros de captura
+            necesita_reinicio = (
+                device_index_entrada != dispositivo_entrada_actual
+                or not getattr(self.vController.cModel, 'audio_disponible', False)
+                or rate != self.vController.cModel.rate
+                or chunk != self.vController.cModel.chunk
+            )
+            if necesita_reinicio:
                 print(f"Cambiando dispositivo de entrada de {dispositivo_entrada_actual} a {device_index_entrada}")
-                
-                # Cerrar el stream actual si existe
-                if hasattr(self.vController.cModel, 'stream') and self.vController.cModel.stream is not None:
-                    print("Cerrando stream actual...")
-                    self.vController.cModel.stream.close()
-                
-                # Reinicializar el stream con el nuevo dispositivo
                 print("Inicializando nuevo stream...")
                 self.vController.cModel.initialize_audio_stream(device_index_entrada, rate, chunk)
                 

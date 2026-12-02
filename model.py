@@ -115,6 +115,12 @@ class modelo:
         self.max_int16 = 32767/2
         self.reference = 1.0  # Referencia para dB (1.0 = 0dB)
 
+        # Estado del audio: si no hay entrada disponible la aplicación sigue
+        # funcionando para que el usuario pueda abrir la configuración.
+        self.stream = None
+        self.audio_disponible = False
+        self.audio_error = None
+
         try:
             self.pyaudio_instance = pyaudio.PyAudio()
             
@@ -143,18 +149,36 @@ class modelo:
             if not self.stream.is_active():
                 raise ValueError("No se pudo activar el stream de audio")
 
+            self.audio_disponible = True
+
         except Exception as e:
-            if hasattr(self, 'pyaudio_instance'):
-                self.pyaudio_instance.terminate()
-            raise Exception(f"Error al inicializar el dispositivo de audio: {str(e)}")
+            # No se aborta la aplicación: se conserva la instancia de PyAudio
+            # para poder reintentar desde la ventana de configuración.
+            self.stream = None
+            self.audio_disponible = False
+            self.audio_error = str(e)
+            print(f"AVISO: No se pudo inicializar el dispositivo de audio: {e}")
+            print("   Abra 'Configuración de dispositivos' para seleccionar una entrada válida.")
         # ------------------Codigo Yamili-------------------
     
     def initialize_audio_stream(self, device_index=None, rate=None, chunk=None):
         """Inicializa o reinicializa el stream de audio con los parámetros especificados"""
         try:
             # Cerrar stream existente si hay uno
-            if hasattr(self, 'stream') and self.stream is not None:
-                self.stream.close()
+            if getattr(self, 'stream', None) is not None:
+                try:
+                    if self.stream.is_active():
+                        self.stream.stop_stream()
+                    self.stream.close()
+                except Exception:
+                    pass
+                finally:
+                    self.stream = None
+
+            # Crear la instancia de PyAudio si no existe (por ejemplo, si falló
+            # la inicialización al arrancar la aplicación)
+            if getattr(self, 'pyaudio_instance', None) is None:
+                self.pyaudio_instance = pyaudio.PyAudio()
             
             # Actualizar parámetros si se proporcionan
             if rate is not None:
@@ -188,6 +212,9 @@ class modelo:
             # Verificar si el stream está activo
             if not self.stream.is_active():
                 raise ValueError("No se pudo activar el stream de audio")
+
+            self.audio_disponible = True
+            self.audio_error = None
             
             # Reinicializar buffers y datos cuando se cambia el dispositivo
             self.buffer = []
@@ -196,6 +223,9 @@ class modelo:
             self.start_time = None
                 
         except Exception as e:
+            self.stream = None
+            self.audio_disponible = False
+            self.audio_error = str(e)
             raise Exception(f"Error al inicializar el stream de audio: {str(e)}")
     
 # Setters
@@ -802,6 +832,10 @@ class modelo:
 
     def get_audio_data(self):
         try:
+            # Sin dispositivo de entrada no hay nada que leer
+            if getattr(self, 'stream', None) is None:
+                raise Exception("Dispositivo de entrada de audio no disponible")
+
             # Verificar si el stream está activo
             if not self.stream.is_active():
                 raise Exception("Stream de audio no activo")
@@ -876,14 +910,16 @@ class modelo:
             #print(f"Error en get_audio_data: {e}")
             empty_current = np.zeros(self.chunk)
             empty_all = np.zeros(self.chunk * len(self.buffer) if self.buffer else self.chunk)
-            return empty_current, empty_all, empty_current, empty_all, -100.0, [], [], []
+            return empty_current, empty_all, empty_current, empty_all, self.times, [], []
         
     def close(self):
         try:
-            if hasattr(self, 'stream') and self.stream is not None:
+            if getattr(self, 'stream', None) is not None:
                 if self.stream.is_active():
                     self.stream.stop_stream()
                 self.stream.close()
+            self.stream = None
+            self.audio_disponible = False
             if hasattr(self, 'pyaudio_instance') and self.pyaudio_instance is not None:
                 self.pyaudio_instance.terminate()
             self.buffer = []
