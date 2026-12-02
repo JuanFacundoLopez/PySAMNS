@@ -814,6 +814,24 @@ class vista(QMainWindow):
         self.cbNivSlowA.toggled.connect(self.actualizarGraficoNivel)
         self.cbNivSlowC.toggled.connect(self.actualizarGraficoNivel)
         self.cbNivSlowZ.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivInstMinA.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivInstMinC.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivInstMinZ.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivInstMaxA.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivInstMaxC.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivInstMaxZ.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivFastMinA.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivFastMinC.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivFastMinZ.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivFastMaxA.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivFastMaxC.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivFastMaxZ.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivSlowMinA.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivSlowMinC.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivSlowMinZ.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivSlowMaxA.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivSlowMaxC.toggled.connect(self.actualizarGraficoNivel)
+        self.cbNivSlowMaxZ.toggled.connect(self.actualizarGraficoNivel)
         
         self.cbEqA.toggled.connect(self.actualizarGraficoNivel)
         self.cb01A.toggled.connect(self.actualizarGraficoNivel)
@@ -2106,6 +2124,26 @@ class vista(QMainWindow):
                             pass
                         #print(f"DEBUG SLOW Z: Plot creado")
 
+                    # Min/Max de Inst/Fast/Slow (Z)
+                    if self.cbNivInstMinZ.isChecked() and len(niveles_Z.get('inst_min', [])) > 0:
+                        ydata = np.array(niveles_Z['inst_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[33], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='Z Inst Min')
+                    if self.cbNivInstMaxZ.isChecked() and len(niveles_Z.get('inst_max', [])) > 0:
+                        ydata = np.array(niveles_Z['inst_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[30], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='Z Inst Max')
+                    if self.cbNivFastMinZ.isChecked() and len(niveles_Z.get('fast_min', [])) > 0:
+                        ydata = np.array(niveles_Z['fast_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[33], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='Z Fast Min')
+                    if self.cbNivFastMaxZ.isChecked() and len(niveles_Z.get('fast_max', [])) > 0:
+                        ydata = np.array(niveles_Z['fast_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[30], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='Z Fast Max')
+                    if self.cbNivSlowMinZ.isChecked() and len(niveles_Z.get('slow_min', [])) > 0:
+                        ydata = np.array(niveles_Z['slow_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[33], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='Z Slow Min')
+                    if self.cbNivSlowMaxZ.isChecked() and len(niveles_Z.get('slow_max', [])) > 0:
+                        ydata = np.array(niveles_Z['slow_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[30], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='Z Slow Max')
+
                     if self.cbNivPicoC.isChecked() and len(niveles_C.get('pico', [])) > 0:
                         ydata = np.array(niveles_C['pico'])
                         #print(f"DEBUG PICO C: Graficando {len(ydata)} puntos, último: {ydata[-1] if len(ydata)>0 else 'N/A'}")
@@ -2146,6 +2184,26 @@ class vista(QMainWindow):
                             pass
                         #print(f"DEBUG SLOW C: Plot creado")
 
+                    # Min/Max de Inst/Fast/Slow (C)
+                    if self.cbNivInstMinC.isChecked() and len(niveles_C.get('inst_min', [])) > 0:
+                        ydata = np.array(niveles_C['inst_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[34], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='C Inst Min')
+                    if self.cbNivInstMaxC.isChecked() and len(niveles_C.get('inst_max', [])) > 0:
+                        ydata = np.array(niveles_C['inst_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[31], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='C Inst Max')
+                    if self.cbNivFastMinC.isChecked() and len(niveles_C.get('fast_min', [])) > 0:
+                        ydata = np.array(niveles_C['fast_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[34], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='C Fast Min')
+                    if self.cbNivFastMaxC.isChecked() and len(niveles_C.get('fast_max', [])) > 0:
+                        ydata = np.array(niveles_C['fast_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[31], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='C Fast Max')
+                    if self.cbNivSlowMinC.isChecked() and len(niveles_C.get('slow_min', [])) > 0:
+                        ydata = np.array(niveles_C['slow_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[34], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='C Slow Min')
+                    if self.cbNivSlowMaxC.isChecked() and len(niveles_C.get('slow_max', [])) > 0:
+                        ydata = np.array(niveles_C['slow_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[31], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='C Slow Max')
+
                     if self.cbNivPicoA.isChecked() and len(niveles_A.get('pico', [])) > 0:
                         ydata = np.array(niveles_A['pico'])
                         #print(f"DEBUG PICO A: Graficando {len(ydata)} puntos, último: {ydata[-1] if len(ydata)>0 else 'N/A'}")
@@ -2184,6 +2242,26 @@ class vista(QMainWindow):
                         except Exception:
                             pass
                         #print(f"DEBUG SLOW A: Plot creado")
+
+                    # Min/Max de Inst/Fast/Slow (A)
+                    if self.cbNivInstMinA.isChecked() and len(niveles_A.get('inst_min', [])) > 0:
+                        ydata = np.array(niveles_A['inst_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[35], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='A Inst Min')
+                    if self.cbNivInstMaxA.isChecked() and len(niveles_A.get('inst_max', [])) > 0:
+                        ydata = np.array(niveles_A['inst_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[32], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='A Inst Max')
+                    if self.cbNivFastMinA.isChecked() and len(niveles_A.get('fast_min', [])) > 0:
+                        ydata = np.array(niveles_A['fast_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[35], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='A Fast Min')
+                    if self.cbNivFastMaxA.isChecked() and len(niveles_A.get('fast_max', [])) > 0:
+                        ydata = np.array(niveles_A['fast_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[32], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='A Fast Max')
+                    if self.cbNivSlowMinA.isChecked() and len(niveles_A.get('slow_min', [])) > 0:
+                        ydata = np.array(niveles_A['slow_min'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[35], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='A Slow Min')
+                    if self.cbNivSlowMaxA.isChecked() and len(niveles_A.get('slow_max', [])) > 0:
+                        ydata = np.array(niveles_A['slow_max'])
+                        self.waveform1.plot(xdata, ydata, pen=pg.mkPen(self.coloresNiveles[32], width=self.var_anchoLineaNivel, style=QtCore.Qt.DashDotLine), name='A Slow Max')
 
                     # --- Ploteo de niveles estadísticos (horizontales constantes) ---
                     # Colores fijos por tipo de Ln (para parecerse al ejemplo: L10 rojo, L50 verde, L90 naranja)

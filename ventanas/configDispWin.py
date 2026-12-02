@@ -224,7 +224,7 @@ class ConfigDispWin(QMainWindow):
         try:
             # Obtener el índice real del dispositivo de entrada
             indices_entrada = self.vController.cModel.getDispositivosEntrada('indice')
-            if idx >= len(indices_entrada):
+            if idx < 0 or idx >= len(indices_entrada):
                 return
             device_index = indices_entrada[idx]
 
@@ -256,14 +256,34 @@ class ConfigDispWin(QMainWindow):
                
     def aplicarConfiguracionDispositivo(self):
         try:
+            # Sin dispositivos de entrada no hay nada que aplicar
+            indices_entrada = self.vController.cModel.getDispositivosEntrada('indice')
+            if not indices_entrada:
+                QMessageBox.warning(
+                    self,
+                    "Sin dispositivos de entrada",
+                    "No se detectó ningún dispositivo de entrada de audio.\n\n"
+                    "Conecte un micrófono y vuelva a abrir esta ventana, o revise "
+                    "la configuración de audio de su conexión por Escritorio Remoto."
+                )
+                return
+
+            rate_text = self.cmbRate.currentText().strip()
+            if not rate_text.isdigit() or int(rate_text) <= 0:
+                QMessageBox.warning(
+                    self,
+                    "Frecuencia inválida",
+                    "Seleccione una frecuencia de muestreo válida para el dispositivo."
+                )
+                return
+
             # Obtener valores seleccionados
             dispositivo_entrada_idx = self.cmbDispositivosEntrada.currentIndex()
             dispositivo_salida_idx = self.cmbDispositivosSalida.currentIndex()
-            rate = int(self.cmbRate.currentText())
+            rate = int(rate_text)
             chunk = int(self.cmbBuffer.currentText())
             
             # Obtener el índice real del dispositivo de entrada seleccionado
-            indices_entrada = self.vController.cModel.getDispositivosEntrada('indice')
             device_index_entrada = indices_entrada[dispositivo_entrada_idx] if dispositivo_entrada_idx < len(indices_entrada) else None
             
             # Obtener el índice real del dispositivo de salida seleccionado
@@ -280,30 +300,35 @@ class ConfigDispWin(QMainWindow):
             print(f"Dispositivo salida seleccionado: {device_index_salida}")
             print(f"Rate: {rate}, Chunk: {chunk}")
             
-            # Cambiar el dispositivo de entrada o, si es el mismo, al menos actualizar rate/chunk
+            # Cambiar el dispositivo de entrada si cambió, si no hay audio
+            # disponible o si cambiaron los parámetros de captura
+            necesita_reinicio = (
+                device_index_entrada != dispositivo_entrada_actual
+                or not getattr(self.vController.cModel, 'audio_disponible', False)
+                or rate != self.vController.cModel.rate
+                or chunk != self.vController.cModel.chunk
+            )
             try:
-                if device_index_entrada != dispositivo_entrada_actual:
+                if necesita_reinicio:
                     print(f"Cambiando dispositivo de entrada de {dispositivo_entrada_actual} a {device_index_entrada}")
+                    print("Inicializando nuevo stream...")
+                    self.vController.cModel.initialize_audio_stream(device_index_entrada, rate, chunk)
+
+                    # Verificar que el cambio se aplicó correctamente
+                    nuevo_dispositivo_entrada = self.vController.cModel.getDispositivoActual()
+                    print(f"Dispositivo entrada después del cambio: {nuevo_dispositivo_entrada}")
+
+                    if nuevo_dispositivo_entrada == device_index_entrada:
+                        print("✅ Parámetros de entrada aplicados correctamente")
+                    else:
+                        print("⚠️ El cambio de dispositivo de entrada no se aplicó correctamente")
+                        QMessageBox.warning(
+                            self,
+                            "Advertencia",
+                            "El dispositivo se configuró pero puede que no esté funcionando correctamente.",
+                        )
                 else:
-                    print("Actualizando parámetros de audio (rate/chunk) para el mismo dispositivo de entrada")
-
-                # initialize_audio_stream maneja el cierre del stream anterior y valida parámetros
-                print("Inicializando / actualizando stream de entrada...")
-                self.vController.cModel.initialize_audio_stream(device_index_entrada, rate, chunk)
-
-                # Verificar que el cambio se aplicó correctamente
-                nuevo_dispositivo_entrada = self.vController.cModel.getDispositivoActual()
-                print(f"Dispositivo entrada después del cambio: {nuevo_dispositivo_entrada}")
-
-                if nuevo_dispositivo_entrada == device_index_entrada:
-                    print("✅ Parámetros de entrada aplicados correctamente")
-                else:
-                    print("⚠️ El cambio de dispositivo de entrada no se aplicó correctamente")
-                    QMessageBox.warning(
-                        self,
-                        "Advertencia",
-                        "El dispositivo se configuró pero puede que no esté funcionando correctamente.",
-                    )
+                    print("No se requiere cambio de dispositivo de entrada")
             except Exception as e:
                 error_msg = str(e)
                 print(f"❌ Error al configurar dispositivo/parámetros de entrada: {error_msg}")

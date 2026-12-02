@@ -840,7 +840,7 @@ class controlador():
         """Detiene los temporizadores, los flujos y restablece todos los datos en el controlador, el modelo y la vista."""
         # Detener procesos
         self.timer.stop()
-        if hasattr(self.cModel, 'stream') and self.cModel.stream.is_active():
+        if getattr(self.cModel, 'stream', None) is not None and self.cModel.stream.is_active():
             self.cModel.stream.stop_stream()
         
         self.device_active = False
@@ -917,6 +917,17 @@ class controlador():
             # 2. detiene todo y resetea.
             self.reset_all_data()
         else:
+            # Sin dispositivo de entrada no se puede iniciar el monitoreo
+            if getattr(self.cModel, 'stream', None) is None:
+                self.cVista.btngbr.setChecked(False)
+                QMessageBox.warning(
+                    self.cVista,
+                    "Sin dispositivo de entrada",
+                    "No hay un dispositivo de entrada de audio disponible.\n\n"
+                    "Conecte un micrófono y selecciónelo en "
+                    "'Configuración de dispositivos'."
+                )
+                return
             # Acción de INICIAR: resetea todo y comienza de nuevo.
             print("DEBUG: Iniciando grabación.")
             # La grabación en vivo reemplaza lo que muestran las vistas (el archivo queda cargado para reproducirlo)
@@ -959,7 +970,7 @@ class controlador():
 
     def update_view(self):                           # Cronometro
          # Actualizar dispositivo 1 si está activo
-        if self.device_active:
+        if self.device_active and getattr(self.cModel, 'stream', None) is not None:
             try:
                 # Micrófono: un bloque por actualización. Reproducción: todos los bloques
                 # (de tamaño fijo) que ya sonaron, para seguir sincronizado con el audio.
@@ -1469,6 +1480,26 @@ class controlador():
         self.ventanas_abiertas["generador"].raise_()
         self.ventanas_abiertas["generador"].activateWindow()
 
+    def mostrar_aviso_sin_audio(self):
+        """Avisa que no hay entrada de audio y ofrece abrir la configuración de dispositivos."""
+        mensaje = QMessageBox(self.cVista)
+        mensaje.setWindowTitle("Sin dispositivo de entrada")
+        mensaje.setIcon(QMessageBox.Warning)
+        mensaje.setText("No se detectó ningún dispositivo de entrada de audio.")
+        mensaje.setInformativeText(
+            "La aplicación puede usarse, pero no podrá monitorear ni grabar "
+            "hasta que conecte un micrófono o seleccione una entrada válida.\n\n"
+            "Si trabaja por Escritorio Remoto, habilite 'Grabar desde este equipo' "
+            "en la configuración de audio de la conexión."
+        )
+        if getattr(self.cModel, 'audio_error', None):
+            mensaje.setDetailedText(f"Detalle técnico:\n{self.cModel.audio_error}")
+        boton_config = mensaje.addButton("Abrir configuración", QMessageBox.ActionRole)
+        mensaje.addButton("Continuar sin audio", QMessageBox.AcceptRole)
+        mensaje.exec_()
+        if mensaje.clickedButton() is boton_config:
+            self.abrir_config_disp()
+
     def abrir_config_disp(self):
         if self.ventanas_abiertas["config_disp"] is None:
             if self.ventanas_abiertas["calibracion"] is not None:
@@ -1548,6 +1579,9 @@ class controlador():
     
     def iniciar_grabacion_automatica(self, id_reg, duracion_str, ruta, ext):
         try:
+            if getattr(self.cModel, 'stream', None) is None:
+                print(f"[ERROR] No hay dispositivo de entrada de audio; se omite la grabación {id_reg}")
+                return
             print(f"[DEBUG] Duración original: '{duracion_str}'")
             duracion_str = duracion_str.strip()
             if "d" in duracion_str:
