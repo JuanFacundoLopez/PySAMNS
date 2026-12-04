@@ -10,7 +10,8 @@ from ventanas.generadorWin import GeneradorWin
 
 from PyQt5.QtWidgets import (QMainWindow, QApplication, QHBoxLayout, QVBoxLayout, QTabWidget, QPushButton,
                              QLabel, QGroupBox, QRadioButton, QCheckBox, QAction, QWidget, QGridLayout,
-                             QMenu, QMessageBox, QColorDialog, QFileDialog, QFrame, QStyle, QComboBox)
+                             QMenu, QMessageBox, QColorDialog, QFileDialog, QFrame, QStyle, QComboBox,
+                             QScrollArea)
 
 from PyQt5.QtGui import QPixmap, QIcon
 from pyqtgraph.Qt import  QtCore
@@ -22,6 +23,52 @@ import numpy as np
 #import utilidades del sistema
 import sys
 import os
+
+# --- Ajuste a la resolución de pantalla ---
+# Por debajo de este alto disponible (px) la GUI se compacta (menos padding y espaciado)
+ALTO_PANTALLA_COMPACTA = 900
+# Límites del tamaño de los logos (px)
+LOGO_MIN_PX = 40
+LOGO_MAX_PX = 100
+
+
+class PanelScroll(QScrollArea):
+    """Área con scroll vertical para un panel lateral.
+
+    Su ancho mínimo sigue al del contenido (más la barra de scroll), así el
+    panel nunca se comprime horizontalmente; solo aparece scroll vertical
+    cuando el alto de la pantalla no alcanza.
+    """
+
+    def __init__(self, panel, parent=None):
+        super().__init__(parent)
+        self.setWidget(panel)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        # Al mostrar/ocultar grupos cambia el ancho del contenido: recalcular
+        panel.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if obj is self.widget() and event.type() == QtCore.QEvent.LayoutRequest:
+            self.updateGeometry()
+        return super().eventFilter(obj, event)
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        panel = self.widget()
+        if panel is not None:
+            ancho = (panel.minimumSizeHint().width()
+                     + self.verticalScrollBar().sizeHint().width()
+                     + 2 * self.frameWidth())
+            hint.setWidth(max(hint.width(), ancho))
+        return hint
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        hint.setWidth(max(hint.width(), self.minimumSizeHint().width()))
+        return hint
 
 # --- Eje logarítmico personalizado para frecuencia ---
 class LogAxis(pg.AxisItem):
@@ -117,23 +164,18 @@ class vista(QMainWindow):
         # Actualizar dimensiones
         self.anchoX = self.width()
         self.altoY = self.height()
-        
-        # Tamaño mínimo para los logos
-        min_logo_width = 100   # píxeles
-        min_logo_height = 100  # píxeles
+        self._actualizar_logos()
 
-        # Calcula el nuevo tamaño, pero limitado al mínimo
-        logo_width = max(int(self.anchoX * 0.1), min_logo_width)
-        logo_height = max(int(self.altoY * 0.1), min_logo_height)
-        
-        # Actualizar tamaño de los logos
-        if hasattr(self, 'logoCintra') and hasattr(self, 'logoUTN'):
-            self.logoCintra.setPixmap(QPixmap(self._get_image_path('Logocintra.png')).scaled(
-                logo_width, logo_height,
-                QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
-            self.logoUTN.setPixmap(QPixmap(self._get_image_path('LogoCINTRA1.png')).scaled(
-                logo_width, logo_height,
-                QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
+    def _actualizar_logos(self):
+        """Escala los logos según el alto de la ventana, con límites para
+        que en pantallas chicas no ocupen el espacio de los controles."""
+        if not (hasattr(self, 'logoCintra') and hasattr(self, 'logoUTN')):
+            return
+        lado = max(LOGO_MIN_PX, min(LOGO_MAX_PX, int(self.altoY * 0.08)))
+        self.logoCintra.setPixmap(QPixmap(self._get_image_path('Logocintra.png')).scaled(
+            lado, lado, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
+        self.logoUTN.setPixmap(QPixmap(self._get_image_path('LogoCINTRA1.png')).scaled(
+            lado, lado, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
 
     def create_checkbox_with_subscript(self, text, parent):
         # Crear un widget contenedor
@@ -178,20 +220,24 @@ class vista(QMainWindow):
         
     
         # Obtenemos información de la pantalla
+        # Se usa el área disponible (descuenta la barra de tareas), no la pantalla completa
         self.screen = self.app.primaryScreen()
-        self.size = self.screen.size()
-        self.anchoX = self.size.width()
-        self.altoY = self.size.height()
+        area_disponible = self.screen.availableGeometry()
+        self.anchoX = area_disponible.width()
+        self.altoY = area_disponible.height()
+        # En pantallas de poca resolución se reduce padding y espaciado
+        self.compacto = self.altoY < ALTO_PANTALLA_COMPACTA
 
         # Configuración de la ventana principal
         self.setWindowTitle("SAMNS")
         self.setWindowIcon(QIcon(self._get_image_path('LogoCINTRA1.png')))
-        self.setGeometry(int(self.anchoX * 0.01), int(self.altoY * 0.025), 
-                        int(self.anchoX * 0.95), int(self.altoY * 0.9))
-        
-        # Establecer tamaño mínimo de la ventana
-        min_width = 900  # píxeles
-        min_height = 800  # píxeles
+        self.setGeometry(area_disponible.x() + int(self.anchoX * 0.01),
+                         area_disponible.y() + int(self.altoY * 0.025),
+                         int(self.anchoX * 0.95), int(self.altoY * 0.9))
+
+        # Tamaño mínimo adaptado a la pantalla: nunca mayor que el área disponible
+        min_width = min(900, int(self.anchoX * 0.9))
+        min_height = min(600, int(self.altoY * 0.9))
         self.setMinimumSize(min_width, min_height)
         
         # Iniciar en pantalla completa
@@ -400,7 +446,8 @@ class vista(QMainWindow):
         self.btnGuardar.setProperty("class", "grabacion")
         
         self.cronometroGrabacion = QLabel("0:00 s")
-        self.cronometroGrabacion.setStyleSheet("font: bold 20pt")
+        self.cronometroGrabacion.setStyleSheet(
+            "font: bold 14pt" if self.compacto else "font: bold 20pt")
         buttonLayout.addWidget(self.btn)
         buttonLayout.addWidget(self.btnReproducir)
         buttonLayout.addWidget(self.btnAnalisisCompleto)
@@ -612,6 +659,9 @@ class vista(QMainWindow):
         self.nivelesGroup = QGroupBox("Niveles sonoros")        
     
         nivelesLayout = QGridLayout()
+        if self.compacto:
+            nivelesLayout.setVerticalSpacing(2)
+            nivelesLayout.setContentsMargins(4, 4, 4, 4)
         
         self.nivelesGroup.setLayout(nivelesLayout)
         
@@ -860,36 +910,28 @@ class vista(QMainWindow):
         self.rightLayout.addWidget(self.nivelesGroup)
         
         self.rightLayout.addStretch()
-        # Logos
-        min_logo_width = 80   # píxeles
-        min_logo_height = 80  # píxeles
-
-        logo_width = max(int(self.anchoX * 0.1), min_logo_width)
-        logo_height = max(int(self.altoY * 0.1), min_logo_height)
-
+        # Logos (el tamaño se ajusta en _actualizar_logos según el alto de la ventana)
         self.logoCintra = QLabel()
-        self.logoCintra.setPixmap(QPixmap(self._get_image_path('Logocintra.png')).scaled(
-            logo_width, logo_height,
-            QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
-        
         self.logoUTN = QLabel()
-        self.logoUTN.setPixmap(QPixmap(self._get_image_path('LogoCINTRA1.png')).scaled(
-            logo_width, logo_height,
-            QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
-        
+        self._actualizar_logos()
+
         logosLayout = QHBoxLayout()
         logosLayout.addWidget(self.logoCintra)
         logosLayout.addWidget(self.logoUTN)
         self.rightLayout.addLayout(logosLayout)
-        
-        
-        # Agregar stretch al final del panel derecho para empujar todo hacia arriba
-        
-        
+
+        if self.compacto:
+            self.rightLayout.setContentsMargins(4, 4, 4, 4)
+            self.rightLayout.setSpacing(4)
+
+        # El panel derecho va dentro de un área con scroll vertical: si la pantalla
+        # es chica, todos los controles (p. ej. "Niveles sonoros") siguen accesibles.
+        self.rightScroll = PanelScroll(self.rightPanel)
+
         # Agregar los paneles al layout principal con proporciones
         self.mainLayout.addWidget(self.leftPanel, stretch=75)
         self.tab1Layout.addLayout(self.columna1tab1, stretch=85)
-        self.tab1Layout.addWidget(self.rightPanel, stretch=15)
+        self.tab1Layout.addWidget(self.rightScroll, stretch=15)
 
         # Creo la barra de menús usando el método nativo de QMainWindow
         self.menuBar = self.menuBar()  # Esto obtiene la barra de menús de la ventana principal
@@ -989,7 +1031,13 @@ class vista(QMainWindow):
             
         # Ruta al archivo de estilos
         estilos_path = os.path.join(base_path, 'estilos.qss')
-        
+
+        # En pantallas chicas, los botones de la ventana principal usan menos
+        # padding (regla QPushButton[compacto="true"] en estilos.qss)
+        if self.compacto:
+            for boton in self.widgetP.findChildren(QPushButton):
+                boton.setProperty("compacto", "true")
+
         try:
             with open(estilos_path, "r", encoding='utf-8') as f:
                 self.app.setStyleSheet(f.read())

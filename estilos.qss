@@ -352,3 +352,11 @@ QRadioButton[class="ventanasSec"]:hover {
 QRadioButton[class="ventanasSec"]:checked {
     color: #478ECB;
 }
+
+/* Modo compacto: pantallas de baja resolución (ver ALTO_PANTALLA_COMPACTA en view.py).
+   Selectores con dos atributos para tener más especificidad que [class="..."]. */
+QPushButton[compacto="true"],
+QPushButton[class="grabacion"][compacto="true"],
+QPushButton[class="filtros"][compacto="true"] {
+    padding: 4px 10px;
+}
